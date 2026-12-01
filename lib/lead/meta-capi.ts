@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { phoneForMeta } from '../phone';
 import type { ChannelResult, Lead, MetaContext } from './types';
 
 function sha256(value: string): string {
@@ -19,12 +20,19 @@ export async function sendMetaConversion(lead: Lead, context: MetaContext): Prom
     // is a different consent and never covers this.
     if (!lead.adConsent) return 'skipped';
 
-    const pixelId = validPixelId(process.env.NEXT_PUBLIC_META_PIXEL_ID);
-    const accessToken = process.env.META_CONVERSIONS_API_TOKEN;
+    // The browser sends the same Lead with this id: without it, Meta cannot
+    // deduplicate and counts the lead twice. Never made up here.
+    if (!context.eventId) return 'skipped';
+
+    // trim(): a value set with `echo` ends with a newline, and Meta then refuses every call.
+    const pixelId = validPixelId(process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim());
+    const accessToken = process.env.META_CONVERSIONS_API_TOKEN?.trim();
     if (!pixelId || !accessToken) {
         console.warn('Meta Conversions API not configured: channel skipped');
         return 'skipped';
     }
+    // Events Manager, Test events. Meta still counts these events: remove it after the test.
+    const testEventCode = process.env.META_TEST_EVENT_CODE?.trim();
 
     const userData: Record<string, unknown> = {
         fn: [sha256(lead.firstName)],
@@ -33,7 +41,8 @@ export async function sendMetaConversion(lead: Lead, context: MetaContext): Prom
     };
     if (lead.email) userData.em = [sha256(lead.email)];
     if (lead.lastName) userData.ln = [sha256(lead.lastName)];
-    if (lead.phone) userData.ph = [sha256(lead.phone.replace(/[\s\-()]/g, ''))];
+    const phone = phoneForMeta(lead.phone);
+    if (phone) userData.ph = [sha256(phone)];
     if (context.fbp) userData.fbp = context.fbp;
     if (context.fbc) userData.fbc = context.fbc;
 
@@ -46,13 +55,14 @@ export async function sendMetaConversion(lead: Lead, context: MetaContext): Prom
                     {
                         event_name: 'Lead',
                         event_time: Math.floor(Date.now() / 1000),
-                        event_id: context.eventId || undefined,
+                        event_id: context.eventId,
                         event_source_url: lead.sourceUrl || undefined,
                         action_source: 'website',
                         user_data: userData,
                     },
                 ],
                 access_token: accessToken,
+                ...(testEventCode && { test_event_code: testEventCode }),
             }),
         });
         if (!res.ok) {
