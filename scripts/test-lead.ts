@@ -437,6 +437,7 @@ async function main() {
 
     console.log('pixel id');
     assert('pixel id must be digits', validPixelId("1');alert(1)//") === null && validPixelId('123') === '123');
+    assert('pixel id trimmed for the browser and the server (echo adds a newline)', validPixelId('123\n') === '123');
     assert('no pixel id', validPixelId(undefined) === null && validPixelId('') === null);
 
     console.log('nothing hardcoded');

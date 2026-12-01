@@ -6,9 +6,11 @@ function sha256(value: string): string {
     return createHash('sha256').update(value.trim().toLowerCase()).digest('hex');
 }
 
-/** Pixel IDs are digits. Anything else is treated as not configured. */
+/** Pixel IDs are digits, trimmed (a value set with `echo` ends with a newline).
+ * Anything else is treated as not configured. Used by the browser Pixel and the server. */
 export function validPixelId(raw: string | undefined): string | null {
-    return raw && /^\d+$/.test(raw) ? raw : null;
+    const id = raw?.trim();
+    return id && /^\d+$/.test(id) ? id : null;
 }
 
 /** Server-side Lead event of the Meta Conversions API, deduplicated with the
@@ -24,8 +26,8 @@ export async function sendMetaConversion(lead: Lead, context: MetaContext): Prom
     // deduplicate and counts the lead twice. Never made up here.
     if (!context.eventId) return 'skipped';
 
-    // trim(): a value set with `echo` ends with a newline, and Meta then refuses every call.
-    const pixelId = validPixelId(process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim());
+    // Trimmed: a value set with `echo` ends with a newline, and Meta then refuses every call.
+    const pixelId = validPixelId(process.env.NEXT_PUBLIC_META_PIXEL_ID);
     const accessToken = process.env.META_CONVERSIONS_API_TOKEN?.trim();
     if (!pixelId || !accessToken) {
         console.warn('Meta Conversions API not configured: channel skipped');
