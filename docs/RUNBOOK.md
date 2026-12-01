@@ -85,6 +85,7 @@ Visitor fills a form (EN or HU)
 - **Source of a lead** (`source`): `form` (call-back request), `whatsapp` or `sms` (the lead is saved, then WhatsApp or SMS opens on the visitor's phone towards Brenda's number with a pre-written message).
 - **Where Brenda reads them:** the e-mail, the Google Sheet (rows appended to columns A to Q) and the buyers pipeline of Synphos OS. Resend leaves no trace in Gmail: `LEAD_EMAIL_TO` must contain Rémi's address too.
 - Production does not have `META_CONVERSIONS_API_TOKEN` or the `RATE_LIMIT_*` variables (state of 12/11/2026): the Conversions API and the per-IP limit are therefore inactive.
+- Meta Conversions API: the server sends `Lead` only with the cookie consent and the browser's `eventId` (same `event_id` as the Pixel, so Meta counts it once). The phone is hashed as digits with the country code (`36…`). To check reception, set `META_TEST_EVENT_CODE` to the code shown in Events Manager, Test events, redeploy, send one lead, then **remove the variable**: Meta does not drop events sent with this code, they count as real.
 
 ## 5. A form answers 503
 

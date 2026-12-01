@@ -12,7 +12,8 @@ import { validPixelId } from '../lib/lead/meta-capi';
 import { wasCaptured } from '../lib/lead/types';
 import { utmFromUrl } from '../lib/lead/utm';
 import { POST } from '../app/api/lead/route';
-import { isValidPhone } from '../lib/phone';
+import { isValidPhone, phoneForMeta } from '../lib/phone';
+import { createHash } from 'crypto';
 
 let pass = 0;
 let fail = 0;
@@ -28,7 +29,7 @@ const CHANNEL_VARS = [
     'NEXT_PUBLIC_SITE_URL',
     'RESEND_API_KEY', 'LEAD_EMAIL_FROM', 'LEAD_EMAIL_TO', 'GOOGLE_SHEET_ID', 'GOOGLE_SHEET_TAB', 'GOOGLE_CLIENT_ID',
     'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'SYNPHOS_OS_URL', 'SYNPHOS_OS_LEADS_TOKEN', 'SYNPHOS_OS_CLIENT',
-    'NEXT_PUBLIC_META_PIXEL_ID', 'META_CONVERSIONS_API_TOKEN',
+    'NEXT_PUBLIC_META_PIXEL_ID', 'META_CONVERSIONS_API_TOKEN', 'META_TEST_EVENT_CODE',
     'RATE_LIMIT_REDIS_REST_URL', 'RATE_LIMIT_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN',
     'LEAD_RATE_LIMIT_MAX', 'LEAD_RATE_LIMIT_WINDOW_SECONDS', 'RATE_LIMIT_SALT',
 ];
@@ -360,18 +361,59 @@ async function main() {
         }
         return sheetOk(url);
     }) as typeof fetch;
-    await post({ ...validBody, marketingConsent: true, adConsent: false }, '192.0.2.50');
+    await post({ ...validBody, marketingConsent: true, adConsent: false, eventId: 'ev-news' }, '192.0.2.50');
     assert('news box alone does not send to Meta', metaCalls === 0);
-    await post({ ...validBody, marketingConsent: false, adConsent: true }, '192.0.2.51');
+    await post({ ...validBody, marketingConsent: false, adConsent: true, eventId: 'ev-cookie' }, '192.0.2.51');
     assert('cookie consent sends to Meta', metaCalls === 1);
     assert('pixel id from the environment', metaUrl.includes('/123/events'), metaUrl);
+    for (const [label, adConsent] of [['refused', false], ['absent', undefined], ['a string, not true', 'true']] as const) {
+        await post({ ...validBody, eventId: 'ev-x', adConsent }, '192.0.2.55');
+        assert(`cookie choice ${label}: nothing sent to Meta`, metaCalls === 1, String(metaCalls));
+    }
     delete process.env.NEXT_PUBLIC_META_PIXEL_ID;
-    await post({ ...validBody, adConsent: true }, '192.0.2.52');
+    await post({ ...validBody, adConsent: true, eventId: 'ev-nopixel' }, '192.0.2.52');
     assert('no pixel id: Meta skipped', metaCalls === 1);
     process.env.NEXT_PUBLIC_META_PIXEL_ID = '123';
     delete process.env.META_CONVERSIONS_API_TOKEN;
-    await post({ ...validBody, adConsent: true }, '192.0.2.53');
+    await post({ ...validBody, adConsent: true, eventId: 'ev-notoken' }, '192.0.2.53');
     assert('no token: Meta skipped', metaCalls === 1);
+    clearEnv();
+
+    console.log('meta conversions api payload');
+    setSheetEnv();
+    process.env.NEXT_PUBLIC_META_PIXEL_ID = '123';
+    // Set with `echo`, a value carries a trailing newline: Meta would refuse every call.
+    process.env.META_CONVERSIONS_API_TOKEN = 'meta-token\n';
+    const metaBodies: Record<string, any>[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('graph.facebook.com')) metaBodies.push(JSON.parse(String(init?.body)));
+        return sheetOk(url);
+    }) as typeof fetch;
+    const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+    await post({ ...validBody, adConsent: true, eventId: 'ev-123' }, '192.0.2.60');
+    const sent = metaBodies[0];
+    const event = sent?.data?.[0];
+    assert('event_id is the browser eventID', event?.event_id === 'ev-123', JSON.stringify(event?.event_id));
+    assert('event_name matches the browser Lead', event?.event_name === 'Lead');
+    assert('website action source', event?.action_source === 'website');
+    assert('token trimmed', sent?.access_token === 'meta-token', JSON.stringify(sent?.access_token));
+    assert('no test code unless asked', sent && !('test_event_code' in sent));
+    await post({ ...validBody, adConsent: true }, '192.0.2.61');
+    assert('no event id: nothing sent (would count twice)', metaBodies.length === 1, String(metaBodies.length));
+    const hashes: string[] = [];
+    for (const [i, phone] of ['+36 1 234 5678', '06 1 234 5678', '1 234 5678', '0036 (1) 234-5678'].entries()) {
+        await post({ ...validBody, phone, adConsent: true, eventId: `ev-ph-${i}` }, `192.0.2.7${i}`);
+        hashes.push(metaBodies[metaBodies.length - 1]?.data?.[0]?.user_data?.ph?.[0]);
+    }
+    assert('one hash per person, whatever the writing', hashes.every((hash) => hash === sha('3612345678')), hashes.join(','));
+    await post({ ...validBody, phone: '+44 20 7946 0958', adConsent: true, eventId: 'ev-ph-uk' }, '192.0.2.80');
+    assert('foreign number keeps its country code', metaBodies[metaBodies.length - 1]?.data?.[0]?.user_data?.ph?.[0] === sha('442079460958'));
+    process.env.META_TEST_EVENT_CODE = ' TEST123\n';
+    await post({ ...validBody, adConsent: true, eventId: 'ev-test' }, '192.0.2.81');
+    const tested = metaBodies[metaBodies.length - 1];
+    assert('test code at the top level, trimmed', tested?.test_event_code === 'TEST123' && !('test_event_code' in (tested?.data?.[0] ?? {})), JSON.stringify(tested?.test_event_code));
+    delete process.env.META_TEST_EVENT_CODE;
     clearEnv();
     process.env.NEXT_PUBLIC_META_PIXEL_ID = '123';
     process.env.META_CONVERSIONS_API_TOKEN = 'meta-token';
@@ -384,9 +426,18 @@ async function main() {
         assert(`accepts ${ok}`, isValidPhone(ok));
     for (const bad of ['3702164', '12345', '+36 1', '+36 30 123', '0630123456789', '111111111', '+36 30 abc 4567', 'telefon', '+0 1234 5678', '+1234567', '+36 30 123456', '06 70 123456', '20 123456'])
         assert(`rejects ${bad}`, !isValidPhone(bad));
+    // Meta: digits only, country code included, no "+" and no national 0 (customer information parameters).
+    for (const [input, expected] of [
+        ['+36 70 406 5543', '36704065543'], ['06304702042', '36304702042'], ['707344002', '36707344002'],
+        ['0036 1 234 5678', '3612345678'], ['+36 22 123 456', '3622123456'], ['06 (30) 123-4567', '36301234567'],
+        ['+44 20 7946 0958', '442079460958'], ['0049 151 23456789', '4915123456789'],
+    ] as const) assert(`meta phone ${input}`, phoneForMeta(input) === expected, String(phoneForMeta(input)));
+    for (const bad of ['3702164', '+36 30 123', 'telefon', ''])
+        assert(`meta phone: ${bad || 'empty'} is dropped`, phoneForMeta(bad) === null);
 
     console.log('pixel id');
     assert('pixel id must be digits', validPixelId("1');alert(1)//") === null && validPixelId('123') === '123');
+    assert('pixel id trimmed for the browser and the server (echo adds a newline)', validPixelId('123\n') === '123');
     assert('no pixel id', validPixelId(undefined) === null && validPixelId('') === null);
 
     console.log('nothing hardcoded');
