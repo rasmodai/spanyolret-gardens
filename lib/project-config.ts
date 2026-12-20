@@ -102,7 +102,9 @@ export const projectConfig: ProjectConfig = {
     // After that day: set `enabled` to false (or the new terms, once Brenda
     // gives them). `npm test` fails once the deadline has passed with the
     // offer still on, because the site would then state a false offer.
-    parkingGift: { enabled: true, depositBy: '2026-12-01', valueHuf: 4_000_000 },
+    // Closed on 20/12/2026 (decision of Rémi: no new terms from Brenda in
+    // writing), so the anchor is `withoutGiftHuf`.
+    parkingGift: { enabled: false, depositBy: '2026-12-01', valueHuf: 4_000_000 },
 
     // Source: the price list. 216,616,000 is B3's promotional price, the lowest
     // of the six and the only figure the site may honestly call "from". Without

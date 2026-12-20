@@ -62,11 +62,16 @@ function compare(path: string, a: unknown, b: unknown, problems: string[]) {
         for (const key of Object.keys(a as object)) compare(path ? `${path}.${key}` : key, (a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], problems);
         return;
     }
-    if (typeof a === 'string' && (a.trim() === '' || (b as string).trim() === '')) problems.push(`${path}: empty text`);
+    // The offer price's condition is empty by design once the parking offer is closed (lib/copy/en.ts, hu.ts).
+    const emptyByDesign = path === 'houses.price.condition' && !projectConfig.parkingGift.enabled;
+    if (typeof a === 'string' && !emptyByDesign && (a.trim() === '' || (b as string).trim() === '')) problems.push(`${path}: empty text`);
 }
 const problems: string[] = [];
 compare('', en, hu, problems);
 assert('same keys, same list lengths', problems.length === 0, problems.join(' | '));
+if (!projectConfig.parkingGift.enabled) {
+    assert('no offer condition once the parking offer is closed', en.houses.price.condition === '' && hu.houses.price.condition === '');
+}
 // The cookie banner and the privacy policy live outside lib/copy: same rule.
 for (const [name, tree] of [['cookie banner', consentCopy], ['privacy policy', privacyCopy]] as const) {
     const gaps: string[] = [];
