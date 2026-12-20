@@ -7,6 +7,7 @@ import { join } from 'path';
 import * as data from '../lib/data';
 import { en } from '../lib/copy/en';
 import { hu } from '../lib/copy/hu';
+import { projectConfig } from '../lib/project-config';
 import { privacyCopy } from '../lib/privacy-copy';
 import { validPixelId } from '../lib/lead/meta-capi';
 import { wasCaptured } from '../lib/lead/types';
@@ -97,8 +98,10 @@ async function main() {
     assert('no "100 %" claim', !/100 ?%/.test(everything));
     assert('no BOSCH', !/bosch/i.test(everything));
     assert('no 242 050 000 anchor', !/242[ ,. ]?050[ ,. ]?000/.test(everything));
-    assert('single price anchor is the 216 616 000 one',
-        en.price.anchor === 'From 216,616,000\u00a0HUF' && /216[\s\u00a0]616[\s\u00a0]000[\s\u00a0]Ft-tól/.test(hu.price.anchor));
+    // The anchor follows the parking offer: 216 616 000 while it is open, 220 616 000 once it is closed.
+    const anchorDigits = projectConfig.parkingGift.enabled ? ['216', '616', '000'] : ['220', '616', '000'];
+    assert(`single price anchor is the ${anchorDigits.join(' ')} one`,
+        en.price.anchor === `From ${anchorDigits.join(',')}\u00a0HUF` && new RegExp(`${anchorDigits.join('[\\s\\u00a0]')}[\\s\\u00a0]Ft-tól`).test(hu.price.anchor));
     assert('the house button says "interested"', en.houses.interested === 'I’m interested' && hu.houses.interested === 'Érdekel');
 
     console.log('lead route, nothing configured');
